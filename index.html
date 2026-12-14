@@ -26,6 +26,16 @@ canvas{display:block;width:100%;height:100%}
 #touchControls button{width:76px;height:68px;border:1px solid rgba(255,255,255,.65);border-radius:18px;background:rgba(5,30,45,.5);backdrop-filter:blur(5px);color:#fff;font:700 13px system-ui,sans-serif;letter-spacing:.04em;touch-action:none;user-select:none}
 #touchControls button.active{background:rgba(43,140,255,.78);transform:scale(.96)}
 .mobile-controls.playing #touchControls{display:flex}
+#topActions{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:5;display:flex;gap:8px}
+#tankLink,#sprintTouch{border:1px solid rgba(255,255,255,.6);border-radius:12px;background:rgba(5,30,45,.62);backdrop-filter:blur(5px);color:#fff;padding:10px 15px;font:700 12px system-ui,sans-serif;letter-spacing:.06em;cursor:pointer;touch-action:manipulation}
+#tankLink.connected{background:rgba(32,120,86,.8)}
+#networkPanel{position:fixed;z-index:9;left:50%;top:50%;transform:translate(-50%,-50%);width:min(340px,calc(100vw - 32px));display:none;padding:20px;border:1px solid rgba(255,255,255,.35);border-radius:16px;background:rgba(5,30,45,.94);box-shadow:0 16px 50px rgba(0,0,0,.35);backdrop-filter:blur(12px)}
+#networkPanel.show{display:block}#networkPanel h2{margin:0 0 12px;font-size:20px}#networkPanel p{min-height:20px;margin:8px 0;color:#cce7ef;font-size:13px}
+#networkPanel input{box-sizing:border-box;width:100%;padding:11px;border:1px solid rgba(255,255,255,.3);border-radius:8px;background:rgba(255,255,255,.1);color:#fff;font:15px system-ui,sans-serif;letter-spacing:.08em}
+#networkPanel .netRow{display:flex;gap:8px;margin-top:10px}#networkPanel button{flex:1;padding:10px;border:1px solid rgba(255,255,255,.5);border-radius:8px;background:#eaf8ff;color:#12303a;font:700 13px system-ui,sans-serif;cursor:pointer}
+#networkPanel button.secondary{background:transparent;color:#eaf8ff}
+#touchControls #sprintTouch{width:auto;min-width:70px;padding:0 12px}
+.mobile-controls #topActions{top:calc(10px + env(safe-area-inset-top,0px))}
 @media(max-width:600px){#ov p{max-width:340px;line-height:1.5}}
 @media(pointer:coarse){canvas{touch-action:none}}
 </style>
@@ -35,14 +45,18 @@ canvas{display:block;width:100%;height:100%}
 <div id="hud"><div class="lbl"><span>Stamina</span><span id="pct">100</span></div><div id="bar"><div id="fill"></div></div></div>
 <div id="ov"><h1>🐟 Fish Game</h1><p>Click to start</p><p id="controlsHint">Mouse: steer &nbsp;·&nbsp; W: forward &nbsp;·&nbsp; S: slower reverse &nbsp;·&nbsp; Aim up + W to leap out &nbsp;·&nbsp; Shift: sprint &nbsp;·&nbsp; Esc: release mouse</p></div>
 <div id="vignette"></div><div id="deathUI"><h1>YOU DIED</h1><button id="respawn">Respawn</button></div>
-<div id="touchControls"><button id="reverseTouch" aria-label="Swim backwards">BACK</button><button id="forwardTouch" aria-label="Swim forwards">FORWARD</button></div>
+<div id="topActions"><button id="tankLink">TANK LINK</button></div>
+<div id="touchControls"><button id="reverseTouch" aria-label="Swim backwards">BACK</button><button id="forwardTouch" aria-label="Swim forwards">FORWARD</button><button id="sprintTouch" aria-label="Toggle sprint" aria-pressed="false">SPRINT</button></div>
+<div id="networkPanel"><h2>Tank Link</h2><p id="networkStatus">Create a short invite code or join one.</p><input id="networkCode" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Invite code"><div class="netRow"><button id="createRoom">Create code</button><button id="joinRoom">Join</button></div><div class="netRow"><button id="copyCode" class="secondary">Copy code</button><button id="disconnectNet" class="secondary">Disconnect</button><button id="closeNetwork" class="secondary">Close</button></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <script>
 const FOG=0x1a7c9a,DENS=.005;
 const canvas=document.getElementById('c');
-const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
-renderer.setPixelRatio(Math.min(devicePixelRatio,2));
-renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const isMobileDevice=matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const renderer=new THREE.WebGLRenderer({canvas,antialias:!isMobileDevice});
+renderer.setPixelRatio(Math.min(devicePixelRatio,isMobileDevice?1.25:2));
+renderer.shadowMap.enabled=!isMobileDevice;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 const scene=new THREE.Scene();scene.background=new THREE.Color(FOG);scene.fog=new THREE.FogExp2(FOG,DENS);const underwaterFog=scene.fog;
 const camera=new THREE.PerspectiveCamera(68,1,.1,900);
 const U={uT:{value:0},uFog:{value:new THREE.Color(FOG)},uShadowPos:{value:new THREE.Vector2()},uUnderwater:{value:1}};
@@ -238,6 +252,13 @@ const pecs=[1,-1].map(s=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1,10,8
 [1,-1].forEach(s=>{const e=new THREE.Mesh(new THREE.SphereGeometry(.13,12,10),new THREE.MeshPhongMaterial({color:0xffffff,shininess:100}));e.position.set(s*.37,.2,.82);
  const p=new THREE.Mesh(new THREE.SphereGeometry(.075,10,8),new THREE.MeshBasicMaterial({color:0x111111}));p.position.set(s*.05,.01,.08);e.add(p);model.add(e);});
 fish.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+function applyFishPalette(fishModel,color){
+ const body=fishModel.children[0];if(!body.userData.paletteReady){body.geometry=bodyGeo.clone();body.material=body.material.clone();body.material.color.set(0xffffff);body.userData.paletteReady=true;}
+ const belly=color.clone().lerp(new THREE.Color(0xffe6c8),.78),stripe=color.clone().lerp(new THREE.Color(0xffffff),.86),tailShade=color.clone().multiplyScalar(.72),colors=new Float32Array(base.length);
+ for(let i=0;i<base.length;i+=3){const y=base[i+1],z=base[i+2],c=y<-.15?belly.clone():color.clone();if(Math.abs(Math.abs(z)-.42)<.1)c.copy(stripe);if(z<-.55)c.lerp(tailShade,Math.min(1,(-.55-z)*1.6));colors.set([c.r,c.g,c.b],i);}
+ body.geometry.setAttribute('color',new THREE.BufferAttribute(colors,3));
+ [fishModel.children[1].children[0],fishModel.children[2],...fishModel.children.slice(3,5)].forEach(m=>{if(!m.userData.paletteReady){m.material=m.material.clone();m.userData.paletteReady=true;}m.material.color.copy(color);});
+}
 const fishReflection=fish.clone(true),reflectionMaterials=[];
 fishReflection.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=false;o.renderOrder=4;
  o.material=Array.isArray(o.material)?o.material.map(m=>{const c=m.clone();c.transparent=true;c.depthWrite=false;c.opacity=.4;if(c.emissive)c.emissive.set(0x163034);reflectionMaterials.push(c);return c;}):(()=>{const c=o.material.clone();c.transparent=true;c.depthWrite=false;c.opacity=.4;if(c.emissive)c.emissive.set(0x163034);reflectionMaterials.push(c);return c;})();}});
@@ -258,12 +279,12 @@ class Particles{
  update(dt,fn){for(let i=0;i<this.n;i++){if(this.life[i]<=0)continue;this.age[i]+=dt;if(this.age[i]>=this.life[i]){this.life[i]=0;this.alpha[i]=0;continue;}
   const p=i*3;this.pos[p]+=this.vel[p]*dt;this.pos[p+1]+=this.vel[p+1]*dt;this.pos[p+2]+=this.vel[p+2]*dt;fn(i,p);}
   const a=this.pts.geometry.attributes;a.position.needsUpdate=a.size.needsUpdate=a.alpha.needsUpdate=true;}}
-const bubbles=new Particles(800,false),foam=new Particles(220,true);
+const bubbles=new Particles(isMobileDevice?360:800,false),foam=new Particles(isMobileDevice?100:220,true);
 
 // ---------- input ----------
-const isMobile=matchMedia('(pointer: coarse)').matches||/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-if(isMobile){document.documentElement.classList.add('mobile-controls');document.querySelector('#ov p').textContent='Tap to start';document.getElementById('controlsHint').textContent='Drag to look · Hold FORWARD or BACK to swim · Aim up to leap out';}
-let started=false,dx=0,dy=0,shift=false,forward=false,backward=false,boostBuffer='',boostStamp=0,dragPointer=null,dragX=0,dragY=0;const ov=document.getElementById('ov');
+const isMobile=isMobileDevice;
+if(isMobile){document.documentElement.classList.add('mobile-controls');document.querySelector('#ov p').textContent='Tap to start';document.getElementById('controlsHint').textContent='Drag to look · Hold FORWARD or BACK · Tap SPRINT to toggle';}
+let started=false,dx=0,dy=0,shift=false,forward=false,backward=false,mobileSprintToggle=false,boostBuffer='',boostStamp=0,dragPointer=null,dragX=0,dragY=0;const ov=document.getElementById('ov');
 ov.addEventListener('click',()=>{started=true;document.documentElement.classList.add('playing');ov.classList.add('hide');if(!isMobile)try{const r=canvas.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}});
 document.addEventListener('pointerlockchange',()=>{if(!isMobile&&document.pointerLockElement!==canvas&&started&&!S.dead)ov.classList.remove('hide');});
 document.addEventListener('mousemove',e=>{if(started&&!S.dead){dx+=e.movementX||0;dy+=e.movementY||0;}if(S.dead){const mx=(e.clientX/innerWidth-.5)*12,my=(e.clientY/innerHeight-.5)*12;deathUI.style.transform=`translate3d(${mx}px,${my}px,0)`;}});
@@ -274,13 +295,14 @@ canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercan
 function bindTouchHold(id,isForward){const el=document.getElementById(id),press=e=>{e.preventDefault();e.stopPropagation();if(S.dead)return;if(isForward)forward=true;else backward=true;el.classList.add('active');el.setPointerCapture(e.pointerId);},release=e=>{e.preventDefault();if(isForward)forward=false;else backward=false;el.classList.remove('active');};
  el.addEventListener('pointerdown',press);el.addEventListener('pointerup',release);el.addEventListener('pointercancel',release);el.addEventListener('lostpointercapture',release);}
 bindTouchHold('forwardTouch',true);bindTouchHold('reverseTouch',false);
+document.getElementById('sprintTouch').addEventListener('click',e=>{e.preventDefault();if(S.dead)return;mobileSprintToggle=!mobileSprintToggle;shift=mobileSprintToggle;e.currentTarget.classList.toggle('active',mobileSprintToggle);e.currentTarget.setAttribute('aria-pressed',String(mobileSprintToggle));e.currentTarget.textContent=mobileSprintToggle?'SPRINT ON':'SPRINT';});
 addEventListener('keydown',e=>{
  if(e.key==='Shift')shift=true;if(e.code==='KeyW')forward=true;if(e.code==='KeyS')backward=true;
  if(!e.repeat&&e.key.length===1&&/^[a-z]$/i.test(e.key)){const now=performance.now();if(now-boostStamp>1500)boostBuffer='';boostStamp=now;boostBuffer=(boostBuffer+e.key.toLowerCase()).slice(-5);
   if(boostBuffer==='boost'){boostBuffer='';if(S.airborne&&!S.dead){camera.getWorldDirection(boostDir);S.velocity.addScaledVector(boostDir,26);S.speed=S.velocity.length();}}}
 });
 addEventListener('keyup',e=>{if(e.key==='Shift')shift=false;if(e.code==='KeyW')forward=false;if(e.code==='KeyS')backward=false;});
-addEventListener('blur',()=>{shift=false;forward=false;backward=false;});
+addEventListener('blur',()=>{shift=mobileSprintToggle;forward=false;backward=false;});
 
 // ---------- state & loop ----------
 const S={yaw:.5,pitch:0,sy:.5,sp:0,speed:0,sprint:0,stamina:100,tired:false,phase:0,roll:0,bAcc:0,fAcc:0,velocity:new THREE.Vector3(),airborne:false,inTube:false,cameraInTube:false,cameraLeavingTube:false,onLand:false,groundTimer:0,deathFx:0,dying:false,dead:false,respawning:false};
@@ -293,20 +315,65 @@ const buddyTail=buddyModel.children[1],buddyPecs=buddyModel.children.slice(3,5);
 buddy.traverse(o=>{if(o.isMesh)o.castShadow=true;});
 buddy.position.set(cx-19,-31,cz+13);
 const B={time:0,phase:1.7,yaw:1.05,pitch:-.04,burst:0,burstTarget:0,burstTimer:3+Math.random()*5,bAcc:0};
+applyFishPalette(buddyModel,new THREE.Color().setHSL(Math.random(),.72,.55));
 const school=[];
 for(let i=0;i<10;i++){
  const schoolModel=model.clone(true),schoolFish=new THREE.Group();schoolFish.add(schoolModel);scene.add(schoolFish);
- const body=schoolModel.children[0];body.geometry=bodyGeo.clone();body.material=body.material.clone();
- const hue=new THREE.Color().setHSL(Math.random(),.62,.78);body.material.color.copy(hue);
+ const hue=new THREE.Color().setHSL(Math.random(),.72,.55);applyFishPalette(schoolModel,hue);const body=schoolModel.children[0];
  const schoolTail=schoolModel.children[1],schoolPecs=schoolModel.children.slice(3,5);
  [schoolTail.children[0],schoolModel.children[2],...schoolPecs].forEach(m=>{m.material=m.material.clone();m.material.color.copy(hue);});
  const phase=Math.random()*Math.PI*2;
  schoolFish.position.set(cx+(Math.random()-.5)*112,-10-Math.random()*38,cz+(Math.random()-.5)*60);
  school.push({fish:schoolFish,body,tail:schoolTail,pecs:schoolPecs,time:Math.random()*40,phase,baseYaw:Math.random()*Math.PI*2,yaw:Math.random()*Math.PI*2,pitch:0,direction:new THREE.Vector3(),speedBase:3.8+Math.random()*2.4});
 }
+const net={peer:null,conn:null,remote:null,lastSend:0};
+const netPanel=document.getElementById('networkPanel'),netCode=document.getElementById('networkCode'),netStatus=document.getElementById('networkStatus'),tankLinkBtn=document.getElementById('tankLink');
+function netMessage(text){netStatus.textContent=text;}
+function makeRemoteFish(colorHex){
+ const remoteModel=model.clone(true),remoteFish=new THREE.Group();remoteFish.add(remoteModel);scene.add(remoteFish);
+ remoteFish.rotation.order='YXZ';applyFishPalette(remoteModel,new THREE.Color(colorHex));
+ return{fish:remoteFish,model:remoteModel,body:remoteModel.children[0],tail:remoteModel.children[1],color:colorHex,phase:0,target:new THREE.Vector3(cx,-25,cz),rotation:new THREE.Vector3(0,.5,0)};
+}
+function clearRemoteFish(){if(net.remote){scene.remove(net.remote.fish);net.remote.body.geometry.dispose();net.remote=null;}}
+function setConnected(on){tankLinkBtn.classList.toggle('connected',on);tankLinkBtn.textContent=on?'CONNECTED':'TANK LINK';}
+function attachPeerConnection(conn){
+ if(net.conn&&net.conn.open){conn.close();netMessage('This tank already has someone connected.');return;}
+ net.conn=conn;netMessage('Connecting…');
+ conn.on('open',()=>{netMessage('Connected! Fish positions are syncing peer to peer.');setConnected(true);});
+ conn.on('data',data=>{if(!data||data.type!=='fish'||!Array.isArray(data.p)||!Array.isArray(data.r)||data.p.length<3||data.r.length<3||!Number.isInteger(data.c))return;
+  if(!data.p.concat(data.r).every(Number.isFinite))return;if(!net.remote)net.remote=makeRemoteFish(data.c);else if(net.remote.color!==data.c){applyFishPalette(net.remote.model,new THREE.Color(data.c));net.remote.color=data.c;}
+  net.remote.target.set(data.p[0],data.p[1],data.p[2]);net.remote.rotation.set(data.r[0],data.r[1],data.r[2]);});
+ conn.on('close',()=>{if(net.conn===conn){net.conn=null;clearRemoteFish();setConnected(false);netMessage('Connection closed.');}});
+ conn.on('error',()=>netMessage('The connection had a problem. Try the code again.'));
+}
+function disposePeer(){if(net.conn){const c=net.conn;net.conn=null;try{c.close();}catch(e){}}clearRemoteFish();if(net.peer){const p=net.peer;net.peer=null;try{p.destroy();}catch(e){}}setConnected(false);}
+function randomRoomCode(){const chars='abcdefghjkmnpqrstuvwxyz23456789';let code='';for(let i=0;i<5;i++)code+=chars[Math.floor(Math.random()*chars.length)];return code;}
+document.getElementById('tankLink').addEventListener('click',()=>netPanel.classList.toggle('show'));
+document.getElementById('closeNetwork').addEventListener('click',()=>netPanel.classList.remove('show'));
+document.getElementById('createRoom').addEventListener('click',()=>{
+ disposePeer();if(typeof Peer==='undefined'){netMessage('Peer connection library did not load. Check your internet connection.');return;}
+ const code=randomRoomCode();netMessage('Making your invite code…');
+ try{const peer=new Peer(code);net.peer=peer;peer.on('open',id=>{netCode.value=id;netMessage('Share this 5-character code. Keep this page open.');});
+  peer.on('connection',attachPeerConnection);peer.on('error',err=>{netMessage(err.type==='unavailable-id'?'Code already in use. Tap Create code again.':'Could not connect to the peer service. Try again.');});
+ }catch(e){netMessage('Could not create a code. Try again.');}
+});
+document.getElementById('joinRoom').addEventListener('click',()=>{
+ const code=netCode.value.trim();if(!/^[a-z0-9_-]{5,32}$/i.test(code)){netMessage('Enter the invite code first.');return;}
+ disposePeer();if(typeof Peer==='undefined'){netMessage('Peer connection library did not load. Check your internet connection.');return;}
+ netMessage('Joining tank…');
+ try{const peer=new Peer();net.peer=peer;peer.on('open',()=>attachPeerConnection(peer.connect(code,{reliable:true})));
+  peer.on('error',err=>netMessage(err.type==='peer-unavailable'?'That code is not online. Check it and try again.':'Could not connect. Try again.'));
+ }catch(e){netMessage('Could not join that tank. Try again.');}
+});
+document.getElementById('copyCode').addEventListener('click',async()=>{
+ if(!netCode.value){netMessage('Create a code first.');return;}
+ try{await navigator.clipboard.writeText(netCode.value);netMessage('Code copied. Send it to your friend.');}
+ catch(e){netCode.focus();netCode.select();try{document.execCommand('copy');netMessage('Code copied. Send it to your friend.');}catch(e2){netMessage('Select and copy the code above.');}}
+});
+document.getElementById('disconnectNet').addEventListener('click',()=>{disposePeer();netMessage('Disconnected.');});
 document.getElementById('respawn').addEventListener('click',()=>{
  S.dead=false;S.dying=false;S.onLand=false;S.airborne=false;S.inTube=false;S.cameraInTube=false;S.cameraLeavingTube=false;S.groundTimer=0;S.deathFx=0;S.velocity.set(0,0,0);S.respawning=true;
- S.yaw=S.sy=.5;S.pitch=S.sp=0;S.speed=S.sprint=0;S.stamina=100;S.tired=false;S.phase=0;S.roll=0;dx=dy=0;
+ S.yaw=S.sy=.5;S.pitch=S.sp=0;S.speed=S.sprint=0;S.stamina=100;S.tired=false;S.phase=0;S.roll=0;dx=dy=0;mobileSprintToggle=false;shift=false;const sprintBtn=document.getElementById('sprintTouch');sprintBtn.classList.remove('active');sprintBtn.setAttribute('aria-pressed','false');sprintBtn.textContent='SPRINT';
  fish.position.set(cx-30,-25,cz);fish.rotation.set(0,.5,0);camera.position.set(cx-35,-22,cz-8);camera.lookAt(fish.position);
  vignetteEl.style.transition='opacity 1s ease';vignetteEl.style.opacity='0';deathUI.classList.remove('show');ov.classList.add('hide');started=true;document.documentElement.classList.add('playing');
  setTimeout(()=>{S.respawning=false;vignetteEl.style.setProperty('--clear-radius','100%');vignetteEl.style.transition='none';},1100);
@@ -337,14 +404,16 @@ function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=i
 addEventListener('resize',resize);resize();
 const clock=new THREE.Clock();let T=0;camera.position.set(cx-35,-22,cz-8);
 
+let lastMobileFrame=0;
 function frame(){
+ if(isMobileDevice){const now=performance.now();if(now-lastMobileFrame<33){requestAnimationFrame(frame);return;}lastMobileFrame=now;}
  const dt=Math.min(clock.getDelta(),.05);T+=dt;U.uT.value=T;
  if(S.dead){renderer.render(scene,camera);requestAnimationFrame(frame);return;}
  const want=shift&&forward&&!S.tired&&S.stamina>0;
  S.stamina=want?Math.max(0,S.stamina-26*dt):Math.min(100,S.stamina+14*dt);
  if(S.stamina<=0)S.tired=true;if(S.tired&&S.stamina>=25)S.tired=false;
  S.sprint+=((want?1:0)-S.sprint)*(1-Math.exp(-dt*5));const sp=S.sprint;
- const sens=.0024*(1-.55*sp);
+ const sens=.0024*(isMobile?3:1)*(1-.55*sp);
  S.yaw-=dx*sens;S.pitch=clamp(S.pitch-dy*sens,-1.35,1.35);dx=dy=0;
  const prev=S.sy,k=1-Math.exp(-dt*(9-3*sp));S.sy+=(S.yaw-S.sy)*k;S.sp+=(S.pitch-S.sp)*k;
  S.roll+=((-clamp((S.sy-prev)/Math.max(dt,1e-4),-3,3)*.28)-S.roll)*(1-Math.exp(-dt*6));
@@ -407,7 +476,7 @@ function frame(){
  if(S.dying){S.deathFx+=dt;const progress=Math.min(1,S.deathFx/5.1);
   vignetteEl.style.transition='none';vignetteEl.style.opacity='1';vignetteEl.style.setProperty('--clear-radius',`${100*(1-progress)}%`);
   fish.rotation.set(Math.sin(T*17)*.8,S.sy+Math.sin(T*13)*.7,Math.sin(T*21)*.9,'YXZ');
-  if(progress>=1){S.dead=true;S.dying=false;S.onLand=false;S.groundTimer=0;S.deathFx=0;S.airborne=false;S.velocity.set(0,0,0);forward=false;backward=false;shift=false;document.documentElement.classList.remove('playing');
+  if(progress>=1){S.dead=true;S.dying=false;S.onLand=false;S.groundTimer=0;S.deathFx=0;S.airborne=false;S.velocity.set(0,0,0);forward=false;backward=false;shift=false;mobileSprintToggle=false;const sprintBtn=document.getElementById('sprintTouch');sprintBtn.classList.remove('active');sprintBtn.setAttribute('aria-pressed','false');sprintBtn.textContent='SPRINT';document.documentElement.classList.remove('playing');
    fish.position.set(cx-30,-25,cz);fish.rotation.set(0,.5,0);S.inTube=false;S.cameraInTube=false;S.cameraLeavingTube=false;camera.position.set(cx-35,-22,cz-8);camera.lookAt(fish.position);
    vignetteEl.style.opacity='1';vignetteEl.style.setProperty('--clear-radius','0%');deathUI.classList.add('show');try{document.exitPointerLock();}catch(e){}}
  }
@@ -469,6 +538,9 @@ function frame(){
  if(fishUnderwater&&depth<2.4){S.fAcc+=dt*(1-depth/2.4)*Math.abs(S.speed)*2.5;
   while(S.fAcc>1){S.fAcc--;const a=Math.random()*6.28,r=Math.random()*.7;foam.spawn(P.x+Math.cos(a)*r-fwd.x*1.2,0,P.z+Math.sin(a)*r-fwd.z*1.2,(Math.random()-.5)*.5,0,(Math.random()-.5)*.5,.35+Math.random()*.5,1.6+Math.random());}}
  foam.update(dt,(i,p)=>{const g=foam.age[i]/foam.life[i];foam.pos[p+1]=waveH(foam.pos[p],foam.pos[p+2],T)+.03;foam.size[i]=foam.s0[i]*(1+g*.9);foam.alpha[i]=(1-g)*Math.min(1,foam.age[i]*6)*.75;});
+ if(net.conn&&net.conn.open&&T-net.lastSend>.1){net.lastSend=T;try{net.conn.send({type:'fish',p:[P.x,P.y,P.z],r:[fish.rotation.x,fish.rotation.y,fish.rotation.z],c:fishColor.getHex()});}catch(e){}}
+ if(net.remote){const r=net.remote;r.fish.position.lerp(r.target,1-Math.exp(-dt*12));r.fish.rotation.x+=(r.rotation.x-r.fish.rotation.x)*(1-Math.exp(-dt*12));r.fish.rotation.y+=Math.atan2(Math.sin(r.rotation.y-r.fish.rotation.y),Math.cos(r.rotation.y-r.fish.rotation.y))*(1-Math.exp(-dt*12));r.fish.rotation.z+=(r.rotation.z-r.fish.rotation.z)*(1-Math.exp(-dt*12));
+  r.phase+=dt*5;const pa=r.body.geometry.attributes.position.array,amp=.22;for(let i=0;i<pa.length;i+=3){const z=base[i+2],w0=clamp((.4-z)/1.9,0,1);pa[i]=base[i]*.55+Math.sin(r.phase-z*2.2)*amp*w0*w0;}r.body.geometry.attributes.position.needsUpdate=true;r.tail.position.x=Math.sin(r.phase+3.3)*amp;r.tail.rotation.y=Math.cos(r.phase+3.3)*.5;}
  const scl=renderer.domElement.height/(2*Math.tan(camera.fov*Math.PI/360));
  bubbles.pts.material.uniforms.uScale.value=foam.pts.material.uniforms.uScale.value=scl;
  fillEl.style.width=S.stamina+'%';fillEl.classList.toggle('low',S.tired);pctEl.textContent=Math.round(S.stamina);
